@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import ProfileCompletionModal from "@/components/ProfileCompletionModal";
 import { useSensitiveActionGuard } from "@/hooks/useSensitiveActionGuard";
+import { isPassportProfile } from "@/lib/identity";
 import { supabase } from "@/lib/supabaseClient";
 import { calculateSellerFee, calculateSellerPayout, formatPrice } from "@/lib/fees";
 
@@ -711,6 +712,9 @@ export default function SellConfirmPage() {
                 <li>• Configura tu Wallet para recibir pagos. Si no la configuras, el dinero quedará pendiente hasta que la actives.</li>
                 <li>• Publica solo tickets reales y no duplicados.</li>
                 <li>• Si la entrada es nominada, habrá chat comprador↔vendedor para coordinar la nominación.</li>
+                {isPassportProfile(profile) ? (
+                  <li>• Cuenta internacional: soporte debe aprobar tus datos bancarios en Wallet antes de activar tu publicación. Precios y pagos se calculan en CLP.</li>
+                ) : null}
               </ul>
               <div className="mt-3">
                 <a 

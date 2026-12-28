@@ -17,6 +17,7 @@ import {
   syncProfileFromAuthUser,
 } from '@/lib/profileCompletionServer';
 import { isProfileReadyForSensitiveActions } from '@/lib/profileCompletion';
+import { checkSellerCanSell } from '@/lib/payouts/sellerPayoutGateServer';
 
 async function loadSubscriberContacts(admin, subscriberIds) {
   if (!subscriberIds.length) return new Map();
@@ -123,6 +124,15 @@ export async function POST(request) {
     if (!isProfileReadyForSensitiveActions(profile)) {
       return NextResponse.json(
         buildProfileIncompleteResponse(profile, 'publish'),
+        { status: 403 }
+      );
+    }
+
+    // Vendedores internacionales: solo si su liquidación fue habilitada por soporte.
+    const saleEligibility = await checkSellerCanSell(supabase, sellerId, profile);
+    if (!saleEligibility.allowed) {
+      return NextResponse.json(
+        { error: saleEligibility.message, code: saleEligibility.code },
         { status: 403 }
       );
     }

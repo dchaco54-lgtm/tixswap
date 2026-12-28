@@ -21,6 +21,10 @@ function buildFallbackProfile(user, profile) {
       user.user_metadata?.name ||
       null,
     rut: user.user_metadata?.rut || null,
+    nationality: user.user_metadata?.nationality || null,
+    document_type: user.user_metadata?.document_type || null,
+    passport_number: user.user_metadata?.passport_number || null,
+    document_issuing_country: user.user_metadata?.document_issuing_country || null,
     phone: user.user_metadata?.phone || null,
     onboarding_completed: false,
   };

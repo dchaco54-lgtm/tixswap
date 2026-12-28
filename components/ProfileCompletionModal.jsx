@@ -1,14 +1,35 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   PROFILE_COMPLETION_COPY,
   validateProfileCompletionData,
 } from "@/lib/profileCompletion";
+import {
+  CHILE_COUNTRY_CODE,
+  DOCUMENT_TYPES,
+  documentTypeForNationality,
+  getCountryOptions,
+  getProfileDocumentType,
+  maskIdentifier,
+  profileHasDocument,
+} from "@/lib/identity";
 
 function getInitialForm(profile, user) {
+  const metaNationality = String(user?.user_metadata?.nationality || "").trim().toUpperCase();
+  const nationality = String(profile?.nationality || "").trim().toUpperCase() ||
+    (profileHasDocument(profile)
+      ? getProfileDocumentType(profile) === DOCUMENT_TYPES.PASSPORT
+        ? String(profile?.document_issuing_country || "").trim().toUpperCase()
+        : ""
+      : metaNationality || CHILE_COUNTRY_CODE);
+
   return {
+    nationality,
+    passport_number: String(
+      profile?.passport_number || user?.user_metadata?.passport_number || ""
+    ).trim(),
     full_name:
       String(
         profile?.full_name ||
@@ -33,6 +54,13 @@ export default function ProfileCompletionModal({
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const countryOptions = useMemo(() => getCountryOptions("es"), []);
+  // Documento ya registrado: no se edita aquí (cambio vía soporte).
+  const documentLocked = profileHasDocument(profile);
+  const documentType = documentLocked
+    ? getProfileDocumentType(profile)
+    : documentTypeForNationality(form.nationality || CHILE_COUNTRY_CODE);
+  const isPassport = documentType === DOCUMENT_TYPES.PASSPORT;
 
   useEffect(() => {
     setForm(getInitialForm(profile, user));
@@ -61,7 +89,11 @@ export default function ProfileCompletionModal({
     event.preventDefault();
     setSubmitError("");
 
-    const validation = validateProfileCompletionData(form);
+    // Perfil con documento previo sin nacionalidad declarada: se mantiene el flujo previo.
+    const submission = documentLocked && !profile?.nationality
+      ? { ...form, nationality: isPassport ? form.nationality : "" }
+      : form;
+    const validation = validateProfileCompletionData(submission);
     if (!validation.valid) {
       setErrors(validation.errors);
       return;
@@ -163,22 +195,77 @@ export default function ProfileCompletionModal({
               ) : null}
             </div>
 
+            {!documentLocked ? (
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-slate-700">
+                  Nacionalidad
+                </label>
+                <select
+                  value={form.nationality || CHILE_COUNTRY_CODE}
+                  onChange={updateField("nationality")}
+                  className="tix-input"
+                  autoComplete="country"
+                  disabled={submitting}
+                >
+                  {countryOptions.map((country) => (
+                    <option key={country.code} value={country.code}>
+                      {country.name}
+                    </option>
+                  ))}
+                </select>
+                {errors.nationality ? (
+                  <p className="mt-1 text-xs text-rose-600">{errors.nationality}</p>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  RUT
+                  {isPassport ? "Número de pasaporte" : "RUT"}
                 </label>
-                <input
-                  type="text"
-                  value={form.rut}
-                  onChange={updateField("rut")}
-                  placeholder="12.345.678-9"
-                  className="tix-input"
-                  autoComplete="off"
-                  disabled={submitting}
-                />
-                {errors.rut ? (
-                  <p className="mt-1 text-xs text-rose-600">{errors.rut}</p>
+                {documentLocked ? (
+                  <input
+                    type="text"
+                    value={
+                      isPassport
+                        ? maskIdentifier(profile?.passport_number)
+                        : String(profile?.rut || "")
+                    }
+                    className="tix-input bg-slate-50 text-slate-600"
+                    readOnly
+                    disabled
+                  />
+                ) : isPassport ? (
+                  <input
+                    type="text"
+                    value={form.passport_number}
+                    onChange={updateField("passport_number")}
+                    placeholder="Ej: AB1234567"
+                    className="tix-input"
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    disabled={submitting}
+                  />
+                ) : (
+                  <input
+                    type="text"
+                    value={form.rut}
+                    onChange={updateField("rut")}
+                    placeholder="12.345.678-9"
+                    className="tix-input"
+                    autoComplete="off"
+                    disabled={submitting}
+                  />
+                )}
+                {errors.rut || errors.passport_number ? (
+                  <p className="mt-1 text-xs text-rose-600">
+                    {errors.rut || errors.passport_number}
+                  </p>
+                ) : documentLocked ? (
+                  <p className="mt-1 text-xs text-slate-400">
+                    Para cambiar tu documento, solicita el cambio a soporte.
+                  </p>
                 ) : null}
               </div>
 
@@ -190,7 +277,7 @@ export default function ProfileCompletionModal({
                   type="tel"
                   value={form.phone}
                   onChange={updateField("phone")}
-                  placeholder="+56 9 1234 5678"
+                  placeholder={isPassport ? "+54 9 11 1234 5678" : "+56 9 1234 5678"}
                   className="tix-input"
                   autoComplete="tel"
                   disabled={submitting}
@@ -199,7 +286,9 @@ export default function ProfileCompletionModal({
                   <p className="mt-1 text-xs text-rose-600">{errors.phone}</p>
                 ) : (
                   <p className="mt-1 text-xs text-slate-400">
-                    Usaremos este número solo para seguridad y contacto de la cuenta.
+                    {isPassport
+                      ? "Incluye el código de país. Solo lo usamos para seguridad y contacto."
+                      : "Usaremos este número solo para seguridad y contacto de la cuenta."}
                   </p>
                 )}
               </div>

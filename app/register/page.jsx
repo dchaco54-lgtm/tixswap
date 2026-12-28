@@ -2,25 +2,30 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import PasswordField from "@/components/PasswordField";
 import { PASSWORD_POLICY } from "@/lib/security/passwordPolicy";
 import { createClient } from "@/lib/supabase/client";
 import {
+  CHILE_COUNTRY_CODE,
+  DOCUMENT_TYPES,
+  documentTypeForNationality,
+  getCountryOptions,
+} from "@/lib/identity";
+import {
   normalizeFormData,
   validateRegisterForm,
 } from "@/lib/validations";
-
-const DEFAULT_USER_TYPE = "standard";
-const DEFAULT_SELLER_TIER = "basic";
 
 export default function RegisterPage() {
   const router = useRouter();
   const [redirectTo, setRedirectTo] = useState("/dashboard");
 
   const [fullName, setFullName] = useState("");
+  const [nationality, setNationality] = useState(CHILE_COUNTRY_CODE);
   const [rut, setRut] = useState("");
+  const [passportNumber, setPassportNumber] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
@@ -35,9 +40,14 @@ export default function RegisterPage() {
     setRedirectTo(params.get("redirectTo") || "/dashboard");
   }, []);
 
+  const countryOptions = useMemo(() => getCountryOptions("es"), []);
+  const isForeign = documentTypeForNationality(nationality) === DOCUMENT_TYPES.PASSPORT;
+
   const validation = validateRegisterForm({
     fullName,
+    nationality,
     rut,
+    passportNumber,
     email,
     phone,
     password,
@@ -55,7 +65,14 @@ export default function RegisterPage() {
       return;
     }
 
-    const normalized = normalizeFormData({ fullName, rut, email, phone });
+    const normalized = normalizeFormData({
+      fullName,
+      nationality,
+      rut,
+      passportNumber,
+      email,
+      phone,
+    });
 
     try {
       setLoading(true);
@@ -91,18 +108,37 @@ export default function RegisterPage() {
         return;
       }
 
-      const rutCheckRes = await fetch("/api/auth/check-rut", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rut: normalized.rut }),
-      });
-      const rutCheckJson = await rutCheckRes.json().catch(() => ({}));
-
-      if (rutCheckRes.ok && rutCheckJson?.exists) {
-        setErrors({
-          rut: "Ese RUT ya está registrado en otra cuenta.",
+      if (isForeign) {
+        const passportCheckRes = await fetch("/api/auth/check-passport", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            passport_number: normalized.passportNumber,
+            issuing_country: normalized.documentIssuingCountry,
+          }),
         });
-        return;
+        const passportCheckJson = await passportCheckRes.json().catch(() => ({}));
+
+        if (passportCheckRes.ok && passportCheckJson?.exists) {
+          setErrors({
+            passportNumber: "Ese pasaporte ya está registrado en otra cuenta.",
+          });
+          return;
+        }
+      } else {
+        const rutCheckRes = await fetch("/api/auth/check-rut", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rut: normalized.rut }),
+        });
+        const rutCheckJson = await rutCheckRes.json().catch(() => ({}));
+
+        if (rutCheckRes.ok && rutCheckJson?.exists) {
+          setErrors({
+            rut: "Ese RUT ya está registrado en otra cuenta.",
+          });
+          return;
+        }
       }
 
       const authBaseUrl = (
@@ -121,16 +157,29 @@ export default function RegisterPage() {
         options: {
           data: {
             full_name: normalized.fullName,
-            rut: normalized.rut,
+            nationality: normalized.nationality,
+            document_type: normalized.documentType,
+            ...(isForeign
+              ? {
+                  passport_number: normalized.passportNumber,
+                  document_issuing_country: normalized.documentIssuingCountry,
+                }
+              : { rut: normalized.rut }),
             phone: normalized.phone,
-            user_type: DEFAULT_USER_TYPE,
-            seller_tier: DEFAULT_SELLER_TIER,
           },
           emailRedirectTo: callbackUrl,
         },
       });
 
       if (error) {
+        // El trigger de perfiles rechaza documentos duplicados (carrera entre registros).
+        if (/database error saving new user/i.test(error.message || "")) {
+          setErrors({
+            submit:
+              "No pudimos crear la cuenta. Es posible que ese documento ya esté registrado; si el problema sigue, contáctanos.",
+          });
+          return;
+        }
         throw error;
       }
 
@@ -171,8 +220,8 @@ export default function RegisterPage() {
               </h1>
 
               <p className="mt-4 text-base leading-7 text-blue-100">
-                Completa nombre, RUT, teléfono, correo y contraseña para dejar tu
-                cuenta lista desde el primer acceso.
+                Completa nombre, nacionalidad, RUT o pasaporte, teléfono, correo y
+                contraseña para dejar tu cuenta lista desde el primer acceso.
               </p>
 
               <div className="mt-8 space-y-4">
@@ -236,24 +285,81 @@ export default function RegisterPage() {
                   ) : null}
                 </div>
 
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-slate-700">
+                    Nacionalidad
+                  </label>
+                  <select
+                    value={nationality}
+                    onChange={(event) => {
+                      setNationality(event.target.value);
+                      setErrors((current) => {
+                        const next = { ...current };
+                        delete next.nationality;
+                        delete next.rut;
+                        delete next.passportNumber;
+                        delete next.phone;
+                        return next;
+                      });
+                    }}
+                    className="tix-input"
+                    autoComplete="country"
+                    disabled={loading}
+                  >
+                    {countryOptions.map((country) => (
+                      <option key={country.code} value={country.code}>
+                        {country.name}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.nationality ? (
+                    <p className="mt-1 text-xs text-rose-600">{errors.nationality}</p>
+                  ) : null}
+                </div>
+
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-2 block text-sm font-semibold text-slate-700">
-                      RUT
-                    </label>
-                    <input
-                      type="text"
-                      value={rut}
-                      onChange={(event) => setRut(event.target.value)}
-                      placeholder="12.345.678-9"
-                      className="tix-input"
-                      autoComplete="off"
-                      disabled={loading}
-                    />
-                    {errors.rut ? (
-                      <p className="mt-1 text-xs text-rose-600">{errors.rut}</p>
-                    ) : null}
-                  </div>
+                  {isForeign ? (
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold text-slate-700">
+                        Número de pasaporte
+                      </label>
+                      <input
+                        type="text"
+                        value={passportNumber}
+                        onChange={(event) => setPassportNumber(event.target.value)}
+                        placeholder="Ej: AB1234567"
+                        className="tix-input"
+                        autoComplete="off"
+                        autoCapitalize="characters"
+                        disabled={loading}
+                      />
+                      {errors.passportNumber ? (
+                        <p className="mt-1 text-xs text-rose-600">{errors.passportNumber}</p>
+                      ) : (
+                        <p className="mt-1 text-xs text-slate-400">
+                          Pasaporte emitido por el país de tu nacionalidad.
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold text-slate-700">
+                        RUT
+                      </label>
+                      <input
+                        type="text"
+                        value={rut}
+                        onChange={(event) => setRut(event.target.value)}
+                        placeholder="12.345.678-9"
+                        className="tix-input"
+                        autoComplete="off"
+                        disabled={loading}
+                      />
+                      {errors.rut ? (
+                        <p className="mt-1 text-xs text-rose-600">{errors.rut}</p>
+                      ) : null}
+                    </div>
+                  )}
 
                   <div>
                     <label className="mb-2 block text-sm font-semibold text-slate-700">
@@ -263,7 +369,7 @@ export default function RegisterPage() {
                       type="tel"
                       value={phone}
                       onChange={(event) => setPhone(event.target.value)}
-                      placeholder="+56 9 1234 5678"
+                      placeholder={isForeign ? "+54 9 11 1234 5678" : "+56 9 1234 5678"}
                       className="tix-input"
                       autoComplete="tel"
                       disabled={loading}
@@ -272,7 +378,9 @@ export default function RegisterPage() {
                       <p className="mt-1 text-xs text-rose-600">{errors.phone}</p>
                     ) : (
                       <p className="mt-1 text-xs text-slate-400">
-                        Usa un celular chileno en formato +56 9XXXXXXXX.
+                        {isForeign
+                          ? "Incluye el código de país, por ejemplo +54 o +1."
+                          : "Usa un celular chileno en formato +56 9XXXXXXXX."}
                       </p>
                     )}
                   </div>
@@ -381,8 +489,8 @@ export default function RegisterPage() {
               </form>
 
               <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-                Te pedimos nombre, RUT y teléfono desde el registro para dejar tu
-                cuenta lista y evitar pasos extra después.
+                Te pedimos nombre, documento (RUT o pasaporte) y teléfono desde el
+                registro para dejar tu cuenta lista y evitar pasos extra después.
               </div>
 
               <p className="mt-6 text-center text-sm text-slate-500">

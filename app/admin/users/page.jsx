@@ -5,6 +5,21 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
 import { USER_TYPES, normalizeRole, roleLabel } from "@/lib/roles";
+import {
+  DOCUMENT_TYPES,
+  getCountryName,
+  getCountryOptions,
+  getProfileDocumentType,
+  isValidPassportFormat,
+  maskIdentifier,
+  normalizePassport,
+} from "@/lib/identity";
+
+const REVIEW_STATUS_LABELS = {
+  approved: "Aprobada",
+  pending_review: "En revisión",
+  rejected: "Rechazada",
+};
 
 const USER_TYPE_OPTIONS = [
   { value: USER_TYPES.FREE, label: roleLabel(USER_TYPES.FREE) },
@@ -30,6 +45,10 @@ export default function AdminUsersPage() {
   const [editForm, setEditForm] = useState({
     full_name: "",
     rut: "",
+    nationality: "",
+    document_type: "",
+    passport_number: "",
+    document_issuing_country: "",
     email: "",
     phone: "",
     user_type: USER_TYPES.STANDARD,
@@ -37,6 +56,10 @@ export default function AdminUsersPage() {
     validado: false,
   });
   const [saving, setSaving] = useState(false);
+  const [payoutAccount, setPayoutAccount] = useState(null);
+  const [payoutLoading, setPayoutLoading] = useState(false);
+  const [payoutMsg, setPayoutMsg] = useState(null);
+  const countryOptions = useMemo(() => getCountryOptions("es"), []);
 
   useEffect(() => {
     const init = async () => {
@@ -88,7 +111,7 @@ export default function AdminUsersPage() {
 
     const { data: allUsers, error: usersError } = await supabase
       .from("profiles")
-      .select("id, email, phone, full_name, rut, user_type, is_blocked, validado")
+      .select("*")
       .order("email", { ascending: true });
 
     if (usersError) {
@@ -110,7 +133,8 @@ export default function AdminUsersPage() {
       const email = (u.email || "").toLowerCase();
       const name = (u.full_name || "").toLowerCase();
       const rut = (u.rut || "").toLowerCase();
-      return email.includes(q) || name.includes(q) || rut.includes(q);
+      const passport = (u.passport_number || "").toLowerCase();
+      return email.includes(q) || name.includes(q) || rut.includes(q) || passport.includes(q);
     });
   }, [query, users]);
 
@@ -119,6 +143,10 @@ export default function AdminUsersPage() {
     setEditForm({
       full_name: u.full_name || "",
       rut: u.rut || "",
+      nationality: u.nationality || "",
+      document_type: getProfileDocumentType(u),
+      passport_number: u.passport_number || "",
+      document_issuing_country: u.document_issuing_country || "",
       email: u.email || "",
       phone: u.phone || "",
       user_type: normalizeRole(u.user_type || USER_TYPES.STANDARD),
@@ -126,12 +154,70 @@ export default function AdminUsersPage() {
       validado: !!u.validado,
     });
     setIsModalOpen(true);
+    loadPayoutAccount(u.id);
+  };
+
+  const getAccessToken = async () => {
+    const { data } = await supabase.auth.getSession();
+    return data?.session?.access_token || null;
+  };
+
+  const loadPayoutAccount = async (userId) => {
+    setPayoutAccount(null);
+    setPayoutMsg(null);
+    setPayoutLoading(true);
+    try {
+      const token = await getAccessToken();
+      const res = await fetch(`/api/admin/payout-accounts?user_id=${encodeURIComponent(userId)}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPayoutMsg(json?.error || "No se pudo cargar la cuenta bancaria.");
+        return;
+      }
+      setPayoutAccount(json?.payout_account || null);
+    } finally {
+      setPayoutLoading(false);
+    }
+  };
+
+  const reviewPayoutAccount = async (status) => {
+    if (!selectedUser?.id) return;
+    setPayoutMsg(null);
+    setPayoutLoading(true);
+    try {
+      const token = await getAccessToken();
+      const res = await fetch("/api/admin/payout-accounts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ user_id: selectedUser.id, payout_review_status: status }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPayoutMsg(json?.error || "No se pudo actualizar la revisión.");
+        return;
+      }
+      setPayoutAccount(json?.payout_account || null);
+      setPayoutMsg(
+        json?.paused_tickets
+          ? `Revisión actualizada. ${json.paused_tickets} publicación(es) pausada(s).`
+          : "Revisión actualizada."
+      );
+    } finally {
+      setPayoutLoading(false);
+    }
   };
 
   const closeModal = () => {
     setIsModalOpen(false);
     setSelectedUser(null);
     setSaving(false);
+    setPayoutAccount(null);
+    setPayoutMsg(null);
     setEditForm({
       full_name: "",
       rut: "",
@@ -155,15 +241,31 @@ export default function AdminUsersPage() {
       setSaving(true);
       setErrorMsg(null);
 
+      const isPassportDoc = editForm.document_type === DOCUMENT_TYPES.PASSPORT;
+      const passportNumber = normalizePassport(editForm.passport_number);
+      if (isPassportDoc && (!isValidPassportFormat(passportNumber) || !editForm.document_issuing_country)) {
+        setErrorMsg("Pasaporte inválido o sin país emisor.");
+        return;
+      }
+
       const payload = {
         full_name: String(editForm.full_name || "").trim(),
-        rut: String(editForm.rut || "").trim(),
+        // Vacío => NULL (el índice único de RUT no admite varios '').
+        rut: isPassportDoc ? null : String(editForm.rut || "").trim() || null,
         email: String(editForm.email || "").trim().toLowerCase(),
         phone: String(editForm.phone || "").trim(),
         user_type: normalizeRole(editForm.user_type || USER_TYPES.STANDARD),
         is_blocked: !!editForm.is_blocked,
         validado: !!editForm.validado,
       };
+
+      // Columnas internacionales solo si existen (migración 20261228 aplicada).
+      if (Object.prototype.hasOwnProperty.call(selectedUser, "document_type")) {
+        payload.nationality = editForm.nationality || null;
+        payload.document_type = editForm.document_type || null;
+        payload.passport_number = isPassportDoc ? passportNumber : null;
+        payload.document_issuing_country = isPassportDoc ? editForm.document_issuing_country : null;
+      }
 
       const { error } = await supabase
         .from("profiles")
@@ -212,7 +314,7 @@ export default function AdminUsersPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Usuarios</h1>
           <p className="text-slate-600 mt-1">
-            Administra tipos de usuario, bloquea cuentas y busca usuarios por correo, nombre o RUT.
+            Administra tipos de usuario, bloquea cuentas y busca usuarios por correo, nombre, RUT o pasaporte.
           </p>
 
           <div className="mt-3 flex flex-wrap gap-2">
@@ -247,7 +349,7 @@ export default function AdminUsersPage() {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Buscar por correo, nombre o RUT…"
+          placeholder="Buscar por correo, nombre, RUT o pasaporte…"
           className="w-full max-w-md border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
 
@@ -258,7 +360,7 @@ export default function AdminUsersPage() {
                 <th className="py-3 px-4 text-left font-medium">Correo</th>
                 <th className="py-3 px-4 text-left font-medium">Teléfono</th>
                 <th className="py-3 px-4 text-left font-medium">Nombre</th>
-                <th className="py-3 px-4 text-left font-medium">RUT</th>
+                <th className="py-3 px-4 text-left font-medium">Documento</th>
                 <th className="py-3 px-4 text-left font-medium">Tipo</th>
                 <th className="py-3 px-4 text-left font-medium">Validado</th>
                 <th className="py-3 px-4 text-left font-medium">Estado</th>
@@ -295,7 +397,19 @@ export default function AdminUsersPage() {
                     </td>
 
                     <td className="py-2.5 px-4 text-slate-700">
-                      {u.rut || "—"}
+                      {getProfileDocumentType(u) === DOCUMENT_TYPES.PASSPORT ? (
+                        <span>
+                          Pasaporte {maskIdentifier(u.passport_number) || "—"}
+                          {u.document_issuing_country ? ` (${u.document_issuing_country})` : ""}
+                        </span>
+                      ) : (
+                        u.rut || "—"
+                      )}
+                      {u.nationality ? (
+                        <div className="text-[11px] text-slate-400">
+                          {getCountryName(u.nationality)}
+                        </div>
+                      ) : null}
                     </td>
 
                     <td className="py-2.5 px-4 text-slate-700">
@@ -356,7 +470,7 @@ export default function AdminUsersPage() {
           />
 
           {/* card */}
-          <div className="relative w-full max-w-lg rounded-2xl bg-white shadow-xl border border-slate-100 p-6">
+          <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-xl border border-slate-100 p-6">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">Editar usuario</h2>
@@ -386,17 +500,88 @@ export default function AdminUsersPage() {
                 />
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  RUT
-                </label>
-                <input
-                  value={editForm.rut}
-                  onChange={handleFormChange("rut")}
-                  disabled={saving}
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
-                />
-              </div>
+              {Object.prototype.hasOwnProperty.call(selectedUser, "document_type") ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      Nacionalidad
+                    </label>
+                    <select
+                      value={editForm.nationality}
+                      onChange={handleFormChange("nationality")}
+                      disabled={saving}
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-white"
+                    >
+                      <option value="">No declarada</option>
+                      {countryOptions.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      Tipo de documento
+                    </label>
+                    <select
+                      value={editForm.document_type}
+                      onChange={handleFormChange("document_type")}
+                      disabled={saving}
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-white"
+                    >
+                      <option value={DOCUMENT_TYPES.RUT}>RUT</option>
+                      <option value={DOCUMENT_TYPES.PASSPORT}>Pasaporte</option>
+                    </select>
+                  </div>
+                </div>
+              ) : null}
+
+              {editForm.document_type === DOCUMENT_TYPES.PASSPORT ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      Pasaporte
+                    </label>
+                    <input
+                      value={editForm.passport_number}
+                      onChange={handleFormChange("passport_number")}
+                      disabled={saving}
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      País emisor
+                    </label>
+                    <select
+                      value={editForm.document_issuing_country}
+                      onChange={handleFormChange("document_issuing_country")}
+                      disabled={saving}
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-white"
+                    >
+                      <option value="">Selecciona</option>
+                      {countryOptions.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    RUT
+                  </label>
+                  <input
+                    value={editForm.rut}
+                    onChange={handleFormChange("rut")}
+                    disabled={saving}
+                    className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -467,7 +652,8 @@ export default function AdminUsersPage() {
                 <div>
                   <p className="text-sm font-medium text-slate-800">Validación manual</p>
                   <p className="text-xs text-slate-500">
-                    Marcar sólo cuando el RUT y nombre ya fueron revisados por admin.
+                    Marcar sólo cuando el documento y nombre ya fueron revisados por admin.
+                    Registrar un pasaporte no valida la cuenta.
                   </p>
                 </div>
 
@@ -484,6 +670,69 @@ export default function AdminUsersPage() {
                   />
                 </label>
               </div>
+            </div>
+
+            {/* Cuenta bancaria / liquidación */}
+            <div className="mt-4 rounded-xl border border-slate-200 px-3 py-3">
+              <p className="text-sm font-medium text-slate-800">Cuenta bancaria</p>
+              {payoutLoading && !payoutAccount ? (
+                <p className="text-xs text-slate-500 mt-1">Cargando…</p>
+              ) : payoutAccount ? (
+                <div className="mt-1 space-y-1 text-xs text-slate-600">
+                  <p>
+                    {payoutAccount.account_scope === "international" ? "Internacional" : "Nacional"}
+                    {payoutAccount.bank_country ? ` · ${getCountryName(payoutAccount.bank_country)}` : ""}
+                    {" · "}
+                    {payoutAccount.bank_name} · {payoutAccount.account_type} ·{" "}
+                    <span className="font-mono">{payoutAccount.account_number}</span>
+                  </p>
+                  {payoutAccount.swift_bic || payoutAccount.iban ? (
+                    <p className="font-mono">
+                      {payoutAccount.swift_bic ? `SWIFT ${payoutAccount.swift_bic}` : ""}
+                      {payoutAccount.iban ? ` · IBAN ${payoutAccount.iban}` : ""}
+                      {payoutAccount.currency ? ` · ${payoutAccount.currency}` : ""}
+                    </p>
+                  ) : null}
+                  <p>
+                    Titular: {payoutAccount.holder_name}
+                    {payoutAccount.holder_rut
+                      ? ` · RUT ${payoutAccount.holder_rut}`
+                      : payoutAccount.holder_document_number
+                        ? ` · Pasaporte ${maskIdentifier(payoutAccount.holder_document_number)}`
+                        : ""}
+                  </p>
+                  {payoutAccount.account_scope === "international" ? (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span className="font-semibold">
+                        Revisión: {REVIEW_STATUS_LABELS[payoutAccount.payout_review_status] || "—"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => reviewPayoutAccount("approved")}
+                        disabled={payoutLoading || payoutAccount.payout_review_status === "approved"}
+                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-semibold text-emerald-700 disabled:opacity-50"
+                      >
+                        Aprobar liquidación
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => reviewPayoutAccount("rejected")}
+                        disabled={payoutLoading || payoutAccount.payout_review_status === "rejected"}
+                        className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 font-semibold text-rose-700 disabled:opacity-50"
+                      >
+                        Rechazar
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 mt-1">Sin cuenta configurada.</p>
+              )}
+              {payoutMsg ? <p className="text-xs text-slate-700 mt-2">{payoutMsg}</p> : null}
+              <p className="text-[11px] text-slate-400 mt-2">
+                Aprobar una cuenta internacional confirma que soporte puede pagarle manualmente. Sus
+                órdenes nunca entran a lotes de transferencia nacional.
+              </p>
             </div>
 
             {errorMsg ? (
