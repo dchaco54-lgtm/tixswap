@@ -3,6 +3,38 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import {
+  getCountryName,
+  getCountryOptions,
+  isPassportProfile,
+  maskIdentifier,
+} from "@/lib/identity";
+
+const EMPTY_INTL_FORM = {
+  bank_country: "",
+  bank_name: "",
+  account_type: "",
+  account_number: "",
+  swift_bic: "",
+  iban: "",
+  currency: "",
+  bank_local_code: "",
+  transfer_email: "",
+  transfer_phone: "",
+};
+
+const REVIEW_LABELS = {
+  approved: { text: "Aprobada", className: "bg-emerald-50 text-emerald-700 border-emerald-100" },
+  pending_review: { text: "En revisión", className: "bg-amber-50 text-amber-700 border-amber-100" },
+  rejected: { text: "Rechazada", className: "bg-rose-50 text-rose-700 border-rose-100" },
+};
+
+function intlFormFrom(row) {
+  if (!row) return { ...EMPTY_INTL_FORM };
+  return Object.fromEntries(
+    Object.keys(EMPTY_INTL_FORM).map((key) => [key, row[key] || ""])
+  );
+}
 
 const ACCOUNT_TYPES = [
   "Cuenta Corriente",
@@ -61,6 +93,10 @@ export default function WalletSection({ user: userProp = null }) {
   });
 
   const [savedView, setSavedView] = useState(null);
+  const [intlForm, setIntlForm] = useState({ ...EMPTY_INTL_FORM });
+  const [fieldErrors, setFieldErrors] = useState({});
+  const isInternational = isPassportProfile(profile);
+  const countryOptions = useMemo(() => getCountryOptions("es"), []);
 
   // si el padre pasa user, lo tomamos
   useEffect(() => {
@@ -93,6 +129,18 @@ export default function WalletSection({ user: userProp = null }) {
     setForm((p) => ({ ...p, [k]: e.target.value }));
   };
 
+  const setIntlField = (k) => (e) => {
+    setError("");
+    setSuccess("");
+    setFieldErrors((current) => {
+      if (!current[k]) return current;
+      const next = { ...current };
+      delete next[k];
+      return next;
+    });
+    setIntlForm((p) => ({ ...p, [k]: e.target.value }));
+  };
+
   const loadWallet = async () => {
     setLoading(true);
     setError("");
@@ -116,7 +164,7 @@ export default function WalletSection({ user: userProp = null }) {
       // 2) profile (solo lo esencial, para no romperse si tu tabla es “minimal”)
       const { data: pData, error: pErr } = await supabase
         .from("profiles")
-        .select("id, full_name, rut")
+        .select("*")
         .eq("id", u.id)
         .maybeSingle();
 
@@ -125,7 +173,7 @@ export default function WalletSection({ user: userProp = null }) {
       // 3) payout_accounts
       const { data: wData, error: wErr } = await supabase
         .from("payout_accounts")
-        .select("user_id, holder_name, holder_rut, bank_name, account_type, account_number, transfer_email, transfer_phone, created_at, updated_at")
+        .select("*")
         .eq("user_id", u.id)
         .maybeSingle();
 
@@ -141,6 +189,7 @@ export default function WalletSection({ user: userProp = null }) {
       if (wData) {
         setConfigured(true);
         setSavedView(wData);
+        setIntlForm(intlFormFrom(wData));
         setForm({
           bank_name: wData.bank_name || "",
           account_type: normalizeAccountTypeValue(wData.account_type),
@@ -173,7 +222,9 @@ export default function WalletSection({ user: userProp = null }) {
   const handleCancelEdit = () => {
     setError("");
     setSuccess("");
+    setFieldErrors({});
     if (savedView) {
+      setIntlForm(intlFormFrom(savedView));
       setForm({
         bank_name: savedView.bank_name || "",
         account_type: normalizeAccountTypeValue(savedView.account_type),
@@ -193,6 +244,11 @@ export default function WalletSection({ user: userProp = null }) {
     if (!authedUser?.id) {
       setError("Debes iniciar sesión.");
       router.push(`/login?redirectTo=${encodeURIComponent("/dashboard/wallet")}`);
+      return;
+    }
+
+    if (isInternational) {
+      await handleSaveInternational();
       return;
     }
 
@@ -249,6 +305,71 @@ export default function WalletSection({ user: userProp = null }) {
     }
   };
 
+  async function handleSaveInternational() {
+    const supabase = getSupabase();
+    setFieldErrors({});
+
+    if (!holderName || !profile?.passport_number) {
+      setError("No encontré tu nombre o pasaporte. Completa tus datos en “Mis datos”.");
+      return;
+    }
+
+    if (
+      !intlForm.bank_country ||
+      !intlForm.bank_name.trim() ||
+      !intlForm.account_type.trim() ||
+      !intlForm.account_number.trim()
+    ) {
+      setError("Completa país, banco, tipo y número de cuenta.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess?.session?.access_token;
+
+      if (!token) {
+        setError("Sesión expirada. Vuelve a iniciar sesión.");
+        router.push(`/login?redirectTo=${encodeURIComponent("/dashboard/wallet")}`);
+        return;
+      }
+
+      const res = await fetch("/api/wallet/save", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        // Titular y pasaporte NO se envían: el servidor los toma del perfil.
+        body: JSON.stringify(intlForm),
+      });
+
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (json?.details && typeof json.details === "object") {
+          setFieldErrors(json.details);
+        }
+        setError(json?.error || "No se pudo guardar Wallet.");
+        return;
+      }
+
+      const saved = json?.payout_account || null;
+      setConfigured(true);
+      setSavedView(saved);
+      setIntlForm(intlFormFrom(saved));
+      setEditing(false);
+      setSuccess(
+        saved?.payout_review_status === "approved"
+          ? "Wallet guardada ✅"
+          : "Wallet guardada ✅ Soporte revisará tus datos antes de activar tus ventas."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="bg-white shadow-sm rounded-2xl p-6 border border-slate-100">
@@ -299,6 +420,20 @@ export default function WalletSection({ user: userProp = null }) {
               <span className="font-semibold">{savedView.bank_name}</span> · {savedView.account_type} ·{" "}
               <span className="font-mono">{maskAccount(savedView.account_number)}</span>
             </p>
+            {savedView.account_scope === "international" ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                <span>País: {getCountryName(savedView.bank_country) || "—"}</span>
+                {REVIEW_LABELS[savedView.payout_review_status] ? (
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full border font-medium ${
+                      REVIEW_LABELS[savedView.payout_review_status].className
+                    }`}
+                  >
+                    {REVIEW_LABELS[savedView.payout_review_status].text}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
             <p className="text-xs text-slate-500 mt-1">
               Última actualización:{" "}
               {savedView.updated_at ? new Date(savedView.updated_at).toLocaleString("es-CL") : "—"}
@@ -313,6 +448,12 @@ export default function WalletSection({ user: userProp = null }) {
             <span className="font-semibold">lunes, miércoles y viernes</span>, solo si la compra está aprobada
             o si pasaron <span className="font-semibold">48h después del evento, sin reclamos</span>.
           </p>
+          {isInternational ? (
+            <p className="text-sm text-slate-600 mt-2">
+              Las cuentas internacionales se pagan por transferencia coordinada por soporte. Revisamos tus
+              datos antes de activar tus ventas y los montos se calculan en <span className="font-semibold">CLP</span>.
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -322,7 +463,9 @@ export default function WalletSection({ user: userProp = null }) {
           <div>
             <h3 className="text-base font-semibold">Datos para transferencia</h3>
             <p className="text-sm text-slate-500">
-              Cuenta corriente/vista/CuentaRUT o cuenta digital (Tenpo/Mach, etc.).
+              {isInternational
+                ? "Cuenta bancaria a tu nombre, en Chile o en el extranjero."
+                : "Cuenta corriente/vista/CuentaRUT o cuenta digital (Tenpo/Mach, etc.)."}
             </p>
           </div>
 
@@ -337,6 +480,18 @@ export default function WalletSection({ user: userProp = null }) {
           )}
         </div>
 
+        {isInternational ? (
+          <InternationalWalletFields
+            holderName={holderName}
+            passportNumber={profile?.passport_number}
+            form={intlForm}
+            errors={fieldErrors}
+            editing={editing}
+            onChange={setIntlField}
+            countryOptions={countryOptions}
+          />
+        ) : (
+        <>
         {/* Titular (readonly) */}
         <div className="grid gap-4 md:grid-cols-2 mb-4">
           <div>
@@ -443,6 +598,9 @@ export default function WalletSection({ user: userProp = null }) {
           </div>
         </div>
 
+        </>
+        )}
+
         {/* alerts + actions */}
         <div className="mt-5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div className="flex-1">
@@ -487,5 +645,148 @@ export default function WalletSection({ user: userProp = null }) {
         </div>
       </div>
     </div>
+  );
+}
+
+const intlInputClass = (editing, hasError) =>
+  `w-full border rounded-lg px-3 py-2 text-sm ${
+    hasError
+      ? "border-rose-300 focus:ring-2 focus:ring-rose-400"
+      : editing
+        ? "border-slate-300 focus:ring-2 focus:ring-blue-500"
+        : "border-slate-200 bg-slate-50 text-slate-600"
+  }`;
+
+function IntlField({ label, field, form, errors, editing, onChange, placeholder, hint, inputMode = "text" }) {
+  return (
+    <div>
+      <label className="block text-sm font-medium text-slate-700 mb-1">{label}</label>
+      <input
+        value={form[field]}
+        onChange={onChange(field)}
+        disabled={!editing}
+        inputMode={inputMode}
+        autoComplete="off"
+        className={intlInputClass(editing, Boolean(errors[field]))}
+        placeholder={placeholder}
+      />
+      {errors[field] ? (
+        <p className="text-[11px] text-rose-600 mt-1">{errors[field]}</p>
+      ) : hint ? (
+        <p className="text-[11px] text-slate-500 mt-1">{hint}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function InternationalWalletFields({
+  holderName,
+  passportNumber,
+  form,
+  errors,
+  editing,
+  onChange,
+  countryOptions,
+}) {
+  const common = { form, errors, editing, onChange };
+  return (
+    <>
+      {/* Titular (readonly, desde el perfil) */}
+      <div className="grid gap-4 md:grid-cols-3 mb-4">
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">Nombre titular</label>
+          <input
+            value={holderName || ""}
+            readOnly
+            className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-slate-50 text-slate-600"
+            placeholder="(se toma desde tu cuenta)"
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">Documento titular</label>
+          <input
+            value="Pasaporte"
+            readOnly
+            className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-slate-50 text-slate-600"
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">Número de pasaporte</label>
+          <input
+            value={maskIdentifier(passportNumber)}
+            readOnly
+            className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-slate-50 text-slate-600"
+          />
+        </div>
+        <p className="text-[11px] text-slate-500 md:col-span-3 -mt-2">
+          Por seguridad, el titular viene desde tu cuenta. Para cambiarlo, solicita el cambio a soporte.
+        </p>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">País de la cuenta bancaria</label>
+          <select
+            value={form.bank_country}
+            onChange={onChange("bank_country")}
+            disabled={!editing}
+            className={intlInputClass(editing, Boolean(errors.bank_country))}
+          >
+            <option value="">Selecciona un país</option>
+            {countryOptions.map((country) => (
+              <option key={country.code} value={country.code}>
+                {country.name}
+              </option>
+            ))}
+          </select>
+          {errors.bank_country ? (
+            <p className="text-[11px] text-rose-600 mt-1">{errors.bank_country}</p>
+          ) : null}
+        </div>
+
+        <IntlField label="Nombre del banco" field="bank_name" placeholder="Ej: Banco Nación" {...common} />
+        <IntlField label="Tipo de cuenta" field="account_type" placeholder="Ej: Caja de ahorro" {...common} />
+        <IntlField
+          label="Número de cuenta"
+          field="account_number"
+          placeholder="Tal como aparece en tu banco"
+          hint="Se guarda como texto: conservamos ceros iniciales y letras."
+          {...common}
+        />
+        <IntlField
+          label="Código SWIFT/BIC"
+          field="swift_bic"
+          placeholder="Ej: NACNARBA"
+          hint="Obligatorio si la cuenta está fuera de Chile."
+          {...common}
+        />
+        <IntlField label="IBAN (si tu país lo usa)" field="iban" placeholder="Ej: ES91 2100 0418 4502 0005 1332" {...common} />
+        <IntlField
+          label="Moneda de recepción (opcional)"
+          field="currency"
+          placeholder="Ej: USD, EUR, ARS"
+          hint="Las ventas se calculan en CLP."
+          {...common}
+        />
+        <IntlField
+          label="Código bancario local (opcional)"
+          field="bank_local_code"
+          placeholder="Ej: CBU, CLABE, routing number"
+          {...common}
+        />
+        <IntlField label="Email (opcional)" field="transfer_email" placeholder="correo@ejemplo.com" {...common} />
+        <IntlField
+          label="Teléfono (opcional)"
+          field="transfer_phone"
+          placeholder="+54 9 11 1234 5678"
+          inputMode="tel"
+          {...common}
+        />
+      </div>
+
+      <p className="text-[11px] text-slate-500 mt-3">
+        Nunca te pediremos contraseñas, PIN ni claves de tu banco.
+      </p>
+    </>
   );
 }

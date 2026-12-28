@@ -21,7 +21,15 @@ function looksLikePdf(file) {
   return mime === "application/pdf" || name.endsWith(".pdf");
 }
 
+// Ruta legacy sin consumidores: no exigía autenticación (userId venía del form).
+// Desactivada; el flujo vigente es /api/tickets/register.
+const LEGACY_ROUTE_DISABLED = true;
+
 export async function POST(req) {
+  if (LEGACY_ROUTE_DISABLED) {
+    return json({ error: "Ruta no disponible. Usa /api/tickets/register." }, 410);
+  }
+
   try {
     const supabaseUrl = getEnv("NEXT_PUBLIC_SUPABASE_URL");
     const serviceKey = getEnv("SUPABASE_SERVICE_ROLE_KEY");
@@ -165,6 +173,11 @@ export async function POST(req) {
 }
 
 export async function GET(req) {
+  // Sin autenticación entregaba URL firmada de PDFs privados: desactivado.
+  if (LEGACY_ROUTE_DISABLED) {
+    return json({ error: "Ruta no disponible." }, 410);
+  }
+
   try {
     const supabaseUrl = getEnv("NEXT_PUBLIC_SUPABASE_URL");
     const serviceKey = getEnv("SUPABASE_SERVICE_ROLE_KEY");

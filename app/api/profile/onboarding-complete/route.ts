@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
 
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('id, full_name, rut, phone')
+      .select('*')
       .eq('id', userId)
       .maybeSingle();
 

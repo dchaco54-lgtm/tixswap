@@ -25,7 +25,18 @@ function pickFirstDefined(obj, keys) {
   return null;
 }
 
+// Ruta legacy sin consumidores: no aplicaba perfil completo, comisiones ni
+// elegibilidad de liquidación. Desactivada; el flujo vigente es /api/tickets/publish.
+const LEGACY_ROUTE_DISABLED = true;
+
 export async function POST(req) {
+  if (LEGACY_ROUTE_DISABLED) {
+    return NextResponse.json(
+      { error: "Ruta no disponible. Usa /api/tickets/publish." },
+      { status: 410 }
+    );
+  }
+
   try {
     const supabase = getSupabaseAdmin();
 

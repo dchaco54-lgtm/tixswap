@@ -1,7 +1,12 @@
 // app/api/wallet/save/route.js
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { validateBankData } from "@/lib/security/bankValidation";
+import { validateBankData, validateInternationalBankData } from "@/lib/security/bankValidation";
+import { isPassportProfile } from "@/lib/identity";
+import {
+  ACCOUNT_SCOPES,
+  PAYOUT_REVIEW_STATUSES,
+} from "@/lib/payouts/sellerPayoutEligibility";
 import { rateLimitByRequest } from "@/lib/security/rateLimit";
 import { logAuditEvent, AUDIT_EVENTS } from "@/lib/security/audit";
 
@@ -15,6 +20,127 @@ function getSupabaseAdmin() {
   if (!url) throw new Error("Missing env: NEXT_PUBLIC_SUPABASE_URL");
   if (!serviceKey) throw new Error("Missing env: SUPABASE_SERVICE_ROLE_KEY");
   return createClient(url, serviceKey, { auth: { persistSession: false } });
+}
+
+// Campos que, si cambian, exigen nueva revisión de una cuenta internacional.
+const INTERNATIONAL_REVIEW_FIELDS = [
+  "bank_country",
+  "bank_name",
+  "account_type",
+  "account_number",
+  "swift_bic",
+  "iban",
+  "currency",
+  "bank_local_code",
+  "holder_name",
+  "holder_document_number",
+];
+
+function sameText(a, b) {
+  return String(a ?? "").trim() === String(b ?? "").trim();
+}
+
+async function saveInternationalAccount({ supabase, user, profile, body }) {
+  const validation = validateInternationalBankData(body || {});
+  if (!validation.valid) {
+    return NextResponse.json(
+      { error: "Datos bancarios inválidos.", details: validation.errors },
+      { status: 400 }
+    );
+  }
+
+  // Titular y documento SIEMPRE desde el perfil (no desde el body).
+  const holder_name = String(profile?.full_name || "").trim();
+  const holder_document_number = String(profile?.passport_number || "").trim();
+
+  if (!holder_name || !holder_document_number || !profile?.document_issuing_country) {
+    return NextResponse.json(
+      {
+        error:
+          "Tu cuenta no tiene nombre o pasaporte registrado. Completa tus datos en 'Mis datos' antes de configurar Wallet.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const { data: existing, error: existingErr } = await supabase
+    .from("payout_accounts")
+    .select("*")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (existingErr && existingErr.code !== "PGRST116") {
+    console.error("[wallet/save] load existing", existingErr.code);
+    return NextResponse.json({ error: "No se pudo guardar Wallet." }, { status: 500 });
+  }
+
+  const data = validation.normalized;
+  const now = new Date().toISOString();
+  const payload = {
+    user_id: user.id,
+    holder_name,
+    holder_rut: null,
+    holder_document_type: "passport",
+    holder_document_number,
+    bank_country: data.bank_country,
+    bank_name: data.bank_name,
+    account_type: data.account_type,
+    account_number: data.account_number,
+    swift_bic: data.swift_bic,
+    iban: data.iban,
+    currency: data.currency,
+    bank_local_code: data.bank_local_code,
+    transfer_email: data.transfer_email,
+    transfer_phone: data.transfer_phone,
+    account_scope: ACCOUNT_SCOPES.INTERNATIONAL,
+    created_at: existing?.created_at || now,
+    updated_at: now,
+  };
+
+  // Una cuenta aprobada solo conserva la aprobación si no cambió nada relevante.
+  const unchanged =
+    existing &&
+    existing.account_scope === ACCOUNT_SCOPES.INTERNATIONAL &&
+    INTERNATIONAL_REVIEW_FIELDS.every((field) => sameText(existing[field], payload[field]));
+
+  if (unchanged && existing.payout_review_status === PAYOUT_REVIEW_STATUSES.APPROVED) {
+    payload.payout_review_status = PAYOUT_REVIEW_STATUSES.APPROVED;
+  } else {
+    payload.payout_review_status = PAYOUT_REVIEW_STATUSES.PENDING;
+    payload.reviewed_at = null;
+    payload.reviewed_by = null;
+  }
+
+  const { data: saved, error } = await supabase
+    .from("payout_accounts")
+    .upsert(payload, { onConflict: "user_id" })
+    .select("*")
+    .single();
+
+  if (error) {
+    console.error("[wallet/save] international upsert", error.code);
+    const missingColumns = error.code === "42703" || error.code === "PGRST204";
+    return NextResponse.json(
+      {
+        error: missingColumns
+          ? "Las cuentas internacionales aún no están habilitadas. Intenta más tarde."
+          : "No se pudo guardar Wallet.",
+      },
+      { status: missingColumns ? 503 : 500 }
+    );
+  }
+
+  await logAuditEvent({
+    eventType: AUDIT_EVENTS.WALLET_SAVED,
+    userId: user.id,
+    metadata: {
+      account_scope: ACCOUNT_SCOPES.INTERNATIONAL,
+      bank_country: data.bank_country,
+      payout_review_status: payload.payout_review_status,
+    },
+  });
+
+  return NextResponse.json({ ok: true, payout_account: saved }, { status: 200 });
 }
 
 export async function POST(req) {
@@ -45,6 +171,18 @@ export async function POST(req) {
     }
 
     const body = await req.json().catch(() => ({}));
+
+    // ✅ Fuente real: profiles. Perfil con pasaporte => cuenta internacional.
+    const { data: prof } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (isPassportProfile(prof)) {
+      return await saveInternationalAccount({ supabase, user, profile: prof, body });
+    }
+
     const bank_name = (body?.bank_name || "").trim();
     const account_type = (body?.account_type || "").trim();
     const account_number = (body?.account_number || "").trim();
@@ -69,22 +207,10 @@ export async function POST(req) {
 
     const normalizedBankData = bankValidation.normalized;
 
-    // ✅ Fuente real: profiles (fallback a metadata)
-    const { data: prof } = await supabase
-      .from("profiles")
-      .select("full_name, rut")
-      .eq("id", user.id)
-      .maybeSingle();
-
-    const meta_name =
-      user.user_metadata?.name ||
-      user.user_metadata?.full_name ||
-      user.user_metadata?.fullName ||
-      "";
-    const meta_rut = (user.user_metadata?.rut || "").trim();
-
-    const holder_name = String(prof?.full_name || meta_name || "").trim();
-    const holder_rut = String(prof?.rut || meta_rut || "").trim();
+    // Flujo nacional: titular SIEMPRE desde profiles. user_metadata es editable
+    // por el usuario (auth.updateUser) y no se usa como fuente del titular.
+    const holder_name = String(prof?.full_name || "").trim();
+    const holder_rut = String(prof?.rut || "").trim();
 
     if (!holder_name || !holder_rut) {
       return NextResponse.json(

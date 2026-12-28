@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseServiceOptional } from "@/lib/supabaseServiceOptional";
 import { isAdminUser } from "@/lib/support/auth";
+import { checkSellerCanSell } from "@/lib/payouts/sellerPayoutGateServer";
 
 async function resolveTicketActor(request) {
   const supabaseAuth = createClient(cookies());
@@ -80,6 +81,22 @@ export async function PATCH(req, { params }) {
   // No permitir editar si está vendido, locked o processing
   if (["sold", "locked", "processing"].includes(ticket.status)) {
     return NextResponse.json({ error: "No se puede editar este ticket en su estado actual." }, { status: 400 });
+  }
+
+  // Reactivar exige que el vendedor pueda ser liquidado (cuentas internacionales).
+  const nextStatus = String(allowed.status || "").toLowerCase();
+  if (
+    !isAdmin &&
+    (nextStatus === "active" || nextStatus === "available") &&
+    nextStatus !== String(ticket.status || "").toLowerCase()
+  ) {
+    const saleEligibility = await checkSellerCanSell(supabaseAdmin(), user.id);
+    if (!saleEligibility.allowed) {
+      return NextResponse.json(
+        { error: saleEligibility.message, code: saleEligibility.code },
+        { status: 403 }
+      );
+    }
   }
 
   const { error: updateError } = await db

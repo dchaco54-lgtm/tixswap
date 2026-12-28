@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { calculateFees } from "@/lib/fees";
+import { checkSellerCanSell } from "@/lib/payouts/sellerPayoutGateServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -143,6 +144,16 @@ export async function PATCH(request) {
           { error: "Estado inválido. Usa: active, available, paused, sold, cancelled" },
           { status: 400 }
         );
+      }
+      // Reactivar exige que el vendedor pueda ser liquidado (cuentas internacionales).
+      if ((norm === "active" || norm === "available") && norm !== String(ticket.status || "").toLowerCase()) {
+        const saleEligibility = await checkSellerCanSell(admin, userId);
+        if (!saleEligibility.allowed) {
+          return NextResponse.json(
+            { error: saleEligibility.message, code: saleEligibility.code },
+            { status: 403 }
+          );
+        }
       }
       if (cols.has("status")) updates.status = norm;
     }

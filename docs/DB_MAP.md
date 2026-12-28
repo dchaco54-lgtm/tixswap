@@ -48,12 +48,18 @@ Basado en usos de `.from(...)`, `.rpc(...)` y `storage.from(...)` y en `src/type
 - `lib/trustSignals.js` — Shared lib (select).
 
 ### payout_accounts
+- Campos internacionales (migración `20261228_international_users.sql`): holder_document_type, holder_document_number, bank_country, swift_bic, iban, currency, bank_local_code, account_scope (domestic|international), payout_review_status (approved|pending_review|rejected), reviewed_at, reviewed_by. holder_rut pasa a NULLABLE.
+- Escritura solo vía servidor (trigger `protect_payout_accounts_writes`).
+- `app/api/admin/payout-accounts/route.js` — API route `/api/admin/payout-accounts` (select/update, solo admin).
 - `app/api/payouts/run/route.js` — API route `/api/payouts/run` (select).
 - `app/api/wallet/save/route.js` — API route `/api/wallet/save` (select/upsert).
 - `app/dashboard/WalletSection.jsx` — Component (select).
 - `lib/trustSignals.js` — Shared lib (select).
 
 ### profiles
+- Identidad internacional (migración `20261228_international_users.sql`): nationality (ISO alfa-2), document_type (rut|passport), passport_number, document_issuing_country. Único (document_issuing_country, passport_number).
+- Columnas protegidas contra escritura desde el navegador (trigger `protect_profile_sensitive_columns`): rut, nationality, document_type, passport_number, document_issuing_country, user_type, role, app_role, seller_tier, seller_tier_locked, is_blocked, verified_at, validado, trust_score.
+- `app/api/auth/check-passport/route.js` — API route `/api/auth/check-passport` (select).
 - `app/admin/events/page.jsx` — Page `/admin/events` (select).
 - `app/admin/page.jsx` — Page `/admin` (select).
 - `app/admin/soporte/page.jsx` — Page `/admin/soporte` (select).

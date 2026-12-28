@@ -14,6 +14,7 @@ import { updateProfile, findOpenChangeTicket } from "@/lib/profileActions";
 import { formatRutForDisplay } from "@/lib/formatUtils";
 import { TIERS, tierLabel, normalizeTier } from "@/lib/tiers";
 import { isProfileReadyForSensitiveActions } from "@/lib/profileCompletion";
+import { getCountryName, isPassportProfile, maskIdentifier } from "@/lib/identity";
 
 /* =========================
    Helpers
@@ -450,7 +451,7 @@ Fecha: ${formatDateTime(sale?.paid_at || sale?.created_at)}
                       ⚠️ Perfil incompleto
                         </div>
                         <p className="mt-1 text-xs text-amber-700">
-                          Completa nombre, RUT y teléfono antes de comprar, vender o usar el chat.
+                          Completa nombre, documento (RUT o pasaporte) y teléfono antes de comprar, vender o usar el chat.
                         </p>
                       </div>
                       <button
@@ -570,12 +571,27 @@ Fecha: ${formatDateTime(sale?.paid_at || sale?.created_at)}
                     <div className="px-5 py-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="w-full">
                         <div className="text-xs font-bold text-slate-500">
-                          RUT
+                          {isPassportProfile(profile) ? "Pasaporte" : "RUT"}
                         </div>
 
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                           <div className="text-sm font-extrabold text-slate-900 mt-1">
-                            {profile?.rut ? formatRutForDisplay(profile.rut) : "—"}
+                            {isPassportProfile(profile)
+                              ? profile?.passport_number
+                                ? `${maskIdentifier(profile.passport_number)}${
+                                    profile?.document_issuing_country
+                                      ? ` · ${getCountryName(profile.document_issuing_country)}`
+                                      : ""
+                                  }`
+                                : "—"
+                              : profile?.rut
+                                ? formatRutForDisplay(profile.rut)
+                                : "—"}
+                            {profile?.nationality ? (
+                              <div className="text-xs font-medium text-slate-500 mt-1">
+                                Nacionalidad: {getCountryName(profile.nationality)}
+                              </div>
+                            ) : null}
                           </div>
                           <button
                             onClick={() => setShowChangeModal('rut')}
@@ -670,8 +686,11 @@ Fecha: ${formatDateTime(sale?.paid_at || sale?.created_at)}
           currentValue={
             showChangeModal === 'email'
               ? profile?.email || user?.email || ''
-              : profile?.rut || ''
+              : isPassportProfile(profile)
+                ? maskIdentifier(profile?.passport_number)
+                : profile?.rut || ''
           }
+          isPassport={isPassportProfile(profile)}
           onClose={() => setShowChangeModal(null)}
           onSuccess={handleChangeModalSuccess}
         />
