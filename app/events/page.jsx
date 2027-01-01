@@ -4,17 +4,13 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
-function formatDateCL(value) {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("es-CL", {
-    weekday: "short",
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-  }).format(d);
-}
+import EventCard from "../components/EventCard";
+import { chileDay, matchesEvent, upcomingEvents } from "@/lib/eventCatalog";
+
+const PAGE_SIZE = 12;
+const MONTH = new Intl.DateTimeFormat("es-CL", {
+  timeZone: "America/Santiago", month: "long", year: "numeric",
+});
 
 export default function EventsPage() {
   const [events, setEvents] = useState([]);
@@ -22,19 +18,21 @@ export default function EventsPage() {
   const [errorMsg, setErrorMsg] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
 
-  // Página pública - SIN guard de sesión
+  const [month, setMonth] = useState("");
+  const [city, setCity] = useState("");
+  const [onlyTickets, setOnlyTickets] = useState(false);
+  const [limit, setLimit] = useState(PAGE_SIZE);
 
   useEffect(() => {
+    setSearchQuery(new URLSearchParams(window.location.search).get("q") || "");
     const load = async () => {
       try {
         setLoading(true);
         setErrorMsg("");
 
-        console.log('[Events] Cargando eventos...');
         const res = await fetch("/api/events", { cache: "no-store" });
         const json = await res.json().catch(() => ({}));
 
-        console.log('[Events] Response:', { ok: res.ok, status: res.status, eventsCount: json?.events?.length });
 
         if (!res.ok) {
           throw new Error(json?.details || json?.error || "No se pudieron cargar los eventos.");
@@ -53,136 +51,77 @@ export default function EventsPage() {
     load();
   }, []);
 
-  // Filtrar eventos: solo futuros/hoy + ordenar por fecha
-  const activeEvents = useMemo(() => {
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    
-    // Filtrar solo eventos que NO han pasado (fecha >= hoy)
-    const futureEvents = events.filter((ev) => {
-      if (!ev?.starts_at) return true; // Si no tiene fecha, lo mostramos
-      
-      const eventDate = new Date(ev.starts_at);
-      const eventDay = new Date(eventDate.getFullYear(), eventDate.getMonth(), eventDate.getDate());
-      
-      // Mantener si es hoy o futuro
-      return eventDay >= today;
-    });
-    
-    // Ordenar por fecha: más próximo primero
-    return futureEvents.sort((a, b) => {
-      const dateA = a?.starts_at ? new Date(a.starts_at).getTime() : Infinity;
-      const dateB = b?.starts_at ? new Date(b.starts_at).getTime() : Infinity;
-      return dateA - dateB;
-    });
-  }, [events]);
+  const upcoming = useMemo(() => upcomingEvents(events), [events]);
+  const cities = useMemo(() => [...new Set(upcoming.map(e => e.city).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, "es")), [upcoming]);
+  const months = useMemo(() => new Map(upcoming.map(e => [
+    chileDay(e.starts_at).slice(0, 7), MONTH.format(new Date(e.starts_at)),
+  ])), [upcoming]);
+  const filtered = upcoming.filter(e =>
+    (!month || chileDay(e.starts_at).startsWith(month)) &&
+    (!city || city === e.city) &&
+    (!onlyTickets || e.availableTickets > 0) &&
+    matchesEvent(e, searchQuery)
+  );
 
-  // Filtrar eventos basado en búsqueda
-  const filteredEvents = useMemo(() => {
-    if (!searchQuery.trim()) return activeEvents;
-    
-    const query = searchQuery.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    
-    return activeEvents.filter((ev) => {
-      const searchText = [
-        ev?.title || ev?.name || "",
-        ev?.venue || "",
-        ev?.city || "",
-      ].join(" ").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      
-      return searchText.includes(query);
-    });
-  }, [activeEvents, searchQuery]);
+  function clearFilters() {
+    setSearchQuery("");
+    setMonth("");
+    setCity("");
+    setOnlyTickets(false);
+    setLimit(PAGE_SIZE);
+    window.history.replaceState(window.history.state, "", "/events");
+  }
 
-  const hasEvents = useMemo(() => filteredEvents.length > 0, [filteredEvents]);
-
+  const field = "brand-focus w-full min-w-0 rounded-xl border border-violet-100 bg-white px-4 py-3 text-base text-slate-900";
   return (
-    <div className="max-w-5xl mx-auto px-4 py-10">
-      {/* Botón volver al inicio */}
-      <div className="mb-6">
-        <Link 
-          href="/" 
-          className="inline-flex items-center text-blue-600 hover:text-blue-700"
-        >
-          ← Volver al inicio
-        </Link>
+    <main className="mx-auto max-w-6xl px-4 py-8 md:py-12">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <Link href="/" className="brand-focus text-sm font-semibold text-[#5925ad]">← Inicio</Link>
+          <h1 className="font-display mt-3 text-4xl font-extrabold text-[#1a1333]">Cartelera de eventos</h1>
+        </div>
+        <Link href="/sell" className="brand-focus rounded-full bg-[#602ac3] px-5 py-3 text-sm font-semibold text-white hover:bg-[#4a1e9e]">Vender mi entrada</Link>
       </div>
-
-      <h1 className="text-3xl font-bold mb-6">Eventos</h1>
-
-      {/* Buscador */}
-      <div className="mb-8">
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Busca eventos, artistas, lugares..."
-          className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-        {searchQuery && (
-          <div className="mt-2 text-sm text-gray-600">
-            {filteredEvents.length} {filteredEvents.length === 1 ? 'evento encontrado' : 'eventos encontrados'}
+      <div className="my-6 grid grid-cols-2 gap-3 rounded-2xl bg-[#eee8fc] p-3 md:grid-cols-[2fr_1fr_1fr_auto]"
+        onChange={() => setLimit(PAGE_SIZE)}>
+        <input type="search" aria-label="Buscar eventos" placeholder="Artista, recinto o ciudad"
+          value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+          className={field + " col-span-2 md:col-span-1"} />
+        <select aria-label="Mes" value={month} className={field} onChange={e => setMonth(e.target.value)}>
+          <option value="">Todos los meses</option>
+          {[...months].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        <select aria-label="Ciudad" value={city} className={field} onChange={e => setCity(e.target.value)}>
+          <option value="">Todo Chile</option>
+          {cities.map(name => <option key={name}>{name}</option>)}
+        </select>
+        <label className="col-span-2 flex cursor-pointer items-center gap-2 px-2 py-2 text-sm font-semibold text-[#4a1e9e] md:col-span-1">
+          <input type="checkbox" checked={onlyTickets} onChange={e => setOnlyTickets(e.target.checked)}
+            className="h-5 w-5 accent-[#5925ad]" /> Con entradas
+        </label>
+      </div>
+      {loading ? <p role="status">Cargando cartelera…</p> : errorMsg ? (
+        <p role="alert">No pudimos cargar la cartelera. <button className="underline" onClick={() => window.location.reload()}>Reintentar</button></p>
+      ) : (
+        <>
+          <div className="mb-5 flex items-center justify-between gap-3">
+            <p role="status" className="text-sm text-slate-600">{filtered.length} {filtered.length === 1 ? "fecha" : "fechas"}</p>
+            {(month || city || searchQuery || onlyTickets) && (
+              <button className="brand-focus text-sm font-semibold text-[#5925ad]" onClick={clearFilters}>Limpiar filtros</button>
+            )}
           </div>
-        )}
-      </div>
-
-      {loading && (
-        <div className="text-gray-600">Cargando eventos...</div>
+          {!filtered.length && <p className="py-10 text-center">No encontramos eventos con esos filtros. Prueba con otra fecha o ciudad.</p>}
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {filtered.slice(0, limit).map(event => <EventCard key={event.id} event={event} showAlert={false} />)}
+          </div>
+          {limit < filtered.length && (
+            <div className="mt-8 text-center">
+              <button className="tix-action min-w-48" onClick={() => setLimit(value => value + PAGE_SIZE)}>Ver más eventos</button>
+            </div>
+          )}
+        </>
       )}
-
-      {!loading && errorMsg && (
-        <div className="p-4 rounded-lg border border-red-200 bg-red-50 text-red-700">
-          {errorMsg}
-        </div>
-      )}
-
-      {!loading && !errorMsg && !hasEvents && (
-        <div className="text-gray-600">
-          {searchQuery ? 'No se encontraron eventos con ese criterio.' : 'No hay eventos disponibles.'}
-        </div>
-      )}
-
-      {!loading && !errorMsg && hasEvents && (
-        <div className="grid md:grid-cols-2 gap-6">
-          {filteredEvents.map((ev) => {
-            const title = ev?.title || ev?.name || "Evento";
-            const date = ev?.starts_at ? formatDateCL(ev.starts_at) : "";
-            const city = ev?.city || "";
-            const venue = ev?.venue || "";
-            const imageUrl = ev?.image_url || ev?.poster_url || ev?.cover_image || null;
-            
-            return (
-              <Link
-                key={ev.id}
-                href={`/events/${ev.id}`}
-                className="block rounded-2xl border bg-white hover:shadow-md transition overflow-hidden"
-              >
-                {/* Imagen del evento */}
-                {imageUrl && (
-                  <div className="aspect-video w-full bg-gray-100">
-                    <img 
-                      src={imageUrl} 
-                      alt={title}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                )}
-                
-                {/* Contenido */}
-                <div className="p-5">
-                  <div className="text-xl font-semibold">{title}</div>
-                  <div className="text-gray-600 mt-1">
-                    {date ? `${date}` : ""}
-                    {date && (city || venue) ? " · " : ""}
-                    {[venue, city].filter(Boolean).join(", ")}
-                  </div>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      )}
-    </div>
+    </main>
   );
 }
-

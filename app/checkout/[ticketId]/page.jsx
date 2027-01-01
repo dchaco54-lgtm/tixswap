@@ -1,5 +1,6 @@
 'use client';
 
+import EventBanner from "@/app/components/EventBanner";
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 
@@ -160,7 +161,7 @@ export default function CheckoutPage() {
   if (loading) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-10">
-        <h1 className="text-3xl font-bold mb-2">Checkout</h1>
+        <h1 className="text-3xl font-bold mb-2">Revisa tu compra</h1>
         <p className="text-gray-600">Cargando resumen…</p>
       </div>
     );
@@ -168,10 +169,10 @@ export default function CheckoutPage() {
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-10">
-      <h1 className="text-4xl font-bold mb-2">Checkout</h1>
+      <h1 className="font-display text-4xl font-bold text-[#1a1333] mb-2">Revisa tu compra</h1>
       <p className="text-gray-600 mb-6">Revisa el resumen y elige tu medio de pago.</p>
 
-      <button onClick={() => router.back()} className="text-blue-600 hover:underline mb-6">
+      <button onClick={() => router.back()} className="text-[#5925ad] hover:underline mb-6">
         Volver
       </button>
 
@@ -185,32 +186,15 @@ export default function CheckoutPage() {
         <div className="border rounded-lg p-6 text-gray-600">No hay información para mostrar.</div>
       ) : (
         <div className="space-y-6">
-          {/* Evento */}
-          <div className="border rounded-xl p-6">
-            <div className="flex gap-4 items-start">
-              {event?.image_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={event.image_url}
-                  alt={event?.title || 'Evento'}
-                  className="w-24 h-24 rounded-lg object-cover flex-shrink-0"
-                />
-              ) : null}
-
-              <div className="flex-1">
-                <div className="text-xl font-semibold">{event?.title || 'Evento'}</div>
-                {eventDateLabel ? (
-                  <div className="text-gray-600 mt-1">{eventDateLabel}</div>
-                ) : null}
-                <div className="text-gray-600 mt-1">
-                  {[event?.venue, event?.city].filter(Boolean).join(', ')}
-                </div>
-              </div>
-            </div>
-          </div>
+          <EventBanner
+            title={event?.title || "Evento"}
+            imageUrl={event?.image_url}
+            subtitle={[eventDateLabel, event?.venue, event?.city].filter(Boolean).join(" · ")}
+            heading={false}
+          />
 
           {/* Ticket */}
-          <div className="border rounded-xl p-6">
+          <div className="border border-violet-100 rounded-2xl bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <div className="text-lg font-semibold">Tu entrada</div>
@@ -237,7 +221,7 @@ export default function CheckoutPage() {
           </div>
 
           {/* Vendedor */}
-          <div className="border rounded-xl p-6">
+          <div className="border border-violet-100 rounded-2xl bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <div className="text-lg font-semibold">Vendedor</div>
@@ -261,7 +245,7 @@ export default function CheckoutPage() {
               {sellerRatings.length > 0 ? (
                 <button
                   onClick={() => setShowSellerComments((v) => !v)}
-                  className="text-blue-600 hover:underline"
+                  className="text-[#5925ad] hover:underline"
                 >
                   {showSellerComments ? 'Ocultar comentarios' : 'Ver comentarios'}
                 </button>
@@ -299,7 +283,7 @@ export default function CheckoutPage() {
           </div>
 
           {/* Resumen */}
-          <div className="border rounded-xl p-6">
+          <div className="border border-violet-100 rounded-2xl bg-white p-5 shadow-sm">
             <div className="text-lg font-semibold mb-4">Resumen</div>
 
             <div className="space-y-2 text-gray-700">
@@ -328,7 +312,7 @@ export default function CheckoutPage() {
                 <button
                   onClick={startWebpayPayment}
                   disabled={paying}
-                  className="bg-blue-600 text-white px-5 py-2 rounded-lg disabled:opacity-60"
+                  className="tix-action"
                 >
                   {paying ? 'Iniciando…' : 'Pagar con Webpay'}
                 </button>

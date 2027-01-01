@@ -158,7 +158,7 @@ export default function TicketCard({
           <div className="text-xl font-bold">{price ? formatCLP(price) : "-"}</div>
           <Link
             href={`/checkout/${ticket.id}`}
-            className="inline-block mt-3 px-4 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+            className="tix-action mt-3"
           >
             Comprar
           </Link>

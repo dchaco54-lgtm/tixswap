@@ -1,5 +1,6 @@
 "use client";
 
+import EventBanner from "@/app/components/EventBanner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -13,6 +14,7 @@ function formatDateCL(value) {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "";
   return new Intl.DateTimeFormat("es-CL", {
+    timeZone: "America/Santiago",
     weekday: "long",
     year: "numeric",
     month: "long",
@@ -25,6 +27,7 @@ function formatTimeCL(value) {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "";
   return new Intl.DateTimeFormat("es-CL", {
+    timeZone: "America/Santiago",
     hour: "2-digit",
     minute: "2-digit",
   }).format(d);
@@ -189,23 +192,11 @@ export default function EventDetailClient({
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-4">
-      <Link href="/events" className="text-blue-600 hover:underline text-sm mb-3 inline-block">
+      <Link href="/events" className="text-[#5925ad] font-semibold hover:underline text-sm mb-4 inline-block">
         ← Volver a eventos
       </Link>
 
-      <div className="rounded-2xl border bg-white overflow-hidden shadow-sm">
-        {imageUrl ? (
-          <div className="w-full">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={imageUrl} alt={title} className="w-full h-20 md:h-24 object-cover" />
-          </div>
-        ) : null}
-
-        <div className="p-4">
-          <h1 className="text-xl md:text-2xl font-bold">{title}</h1>
-          {subtitle ? <div className="text-gray-600 mt-1 text-sm">{subtitle}</div> : null}
-        </div>
-      </div>
+      <EventBanner title={title} subtitle={subtitle} imageUrl={imageUrl} />
 
       {hasRecentChange ? (
         <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
@@ -219,15 +210,15 @@ export default function EventDetailClient({
         </div>
       ) : null}
 
-      <div className="mt-3 p-2.5 rounded-lg bg-blue-50 border border-blue-200">
+      <div className="mt-4 rounded-2xl bg-violet-50 p-4 border border-violet-200">
         <div className="flex items-start gap-2">
           <span className="text-base flex-shrink-0">🛡️</span>
-          <p className="text-xs text-blue-900 leading-snug whitespace-pre-line">{displayWarnings}</p>
+          <p className="text-sm text-violet-950 leading-relaxed whitespace-pre-line">{displayWarnings}</p>
         </div>
       </div>
 
       <div className="mt-10 mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <h2 className="text-2xl font-semibold">Entradas disponibles</h2>
+        <h2 className="font-display text-2xl font-bold text-[#1a1333]">Entradas disponibles</h2>
 
         <div className="flex w-full flex-col gap-2 md:w-auto md:items-end">
           <div className="flex w-full flex-col gap-2 sm:flex-row md:w-auto">
@@ -254,7 +245,11 @@ export default function EventDetailClient({
       ) : null}
 
       {!loading && !errorMsg && tickets.length === 0 ? (
-        <div className="text-gray-600">Aún no hay entradas publicadas para este evento.</div>
+        <div className="rounded-2xl border border-violet-100 bg-white p-6">
+          <p className="font-semibold text-[#1a1333]">Aún no hay entradas publicadas para este evento.</p>
+          <p className="mb-4 mt-1 text-sm text-slate-600">Activa una alerta para recibir un aviso cuando haya entradas.</p>
+          <Link href="/sell" className="tix-action">Vender mi entrada</Link>
+        </div>
       ) : null}
 
       {!loading && !errorMsg && tickets.length > 0 ? (
@@ -281,6 +276,7 @@ export default function EventDetailClient({
                 <p className="text-sm text-slate-500 mt-1">
                   {latestChange?.created_at
                     ? new Date(latestChange.created_at).toLocaleString("es-CL", {
+                        timeZone: "America/Santiago",
                         dateStyle: "medium",
                         timeStyle: "short",
                       })

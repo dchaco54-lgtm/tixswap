@@ -1,5 +1,6 @@
 "use client";
 
+import SellSteps from "@/app/sell/SellSteps";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation"; // ✅ agregado (solo lógica)
 import { supabase } from "@/lib/supabaseClient";
@@ -18,6 +19,7 @@ function formatEventDate(starts_at) {
   const d = new Date(starts_at);
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleDateString("es-CL", {
+    timeZone: "America/Santiago",
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -39,8 +41,8 @@ function normalizeEventRow(e) {
 export default function SellPage() {
   const router = useRouter(); // ✅ agregado (solo lógica)
 
-  const steps = ["Detalles", "Archivo", "Confirmar"];
-  const [currentStep] = useState(0);
+
+
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [userRole, setUserRole] = useState("basic"); // Rol del usuario (para calcular comisión)
 
@@ -207,54 +209,11 @@ export default function SellPage() {
       <BreadcrumbBar items={[{ label: 'Vender', href: '#' }]} />
       <div className="min-h-[calc(100dvh-64px)] overflow-x-hidden bg-slate-50 px-4 py-8">
         <div className="mx-auto max-w-5xl">
-          {/* Stepper (sólido) */}
-          <div className="mb-8 overflow-hidden rounded-3xl shadow-soft">
-            <div className="bg-gradient-to-r from-blue-500 to-purple-500 px-8 py-10">
-              <h1 className="mt-3 text-4xl font-bold text-white">Vender entrada</h1>
-
-            <div className="mt-7 flex items-center">
-              {steps.map((s, i) => {
-                const active = i === currentStep;
-                const done = i < currentStep;
-
-                return (
-                  <div key={s} className="flex flex-1 items-center">
-                    <div className="flex items-center gap-4">
-                      <div
-                        className={[
-                          "flex h-12 w-12 items-center justify-center rounded-full text-base font-extrabold",
-                          active
-                            ? "bg-white text-blue-700"
-                            : done
-                            ? "bg-white/80 text-blue-800"
-                            : "bg-white/25 text-white",
-                        ].join(" ")}
-                      >
-                        {i + 1}
-                      </div>
-
-                      <div className="text-lg font-semibold text-white">{s}</div>
-                    </div>
-
-                    {i < steps.length - 1 && (
-                      <div className="mx-6 h-[3px] flex-1 rounded-full bg-white/25">
-                        <div
-                          className={[
-                            "h-[3px] rounded-full bg-white transition-all duration-300",
-                            i < currentStep ? "w-full" : "w-0",
-                          ].join(" ")}
-                        />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+          <h1 className="font-display mb-5 text-3xl font-bold text-[#1a1333]">Vender entrada</h1>
+          <SellSteps step={1} />
 
         {/* Form card */}
-        <div className="tix-card p-8">
+        <div className="tix-card p-4 sm:p-8">
           <h2 className="text-2xl font-semibold text-slate-900">Detalles de la entrada</h2>
           <p className="mt-1 text-sm text-slate-500">Completa la info básica para publicar tu ticket.</p>
 
@@ -559,7 +518,7 @@ export default function SellPage() {
 
             <button
               type="button"
-              className="tix-btn-primary"
+              className="tix-action"
               disabled={!requestEvent ? !canContinueNormal : !canContinueRequest}
               title={requestEvent ? "Completa nombre del evento y descripción" : "Completa evento y descripción"}
               onClick={() => {

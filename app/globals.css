@@ -122,3 +122,13 @@ body {
 
   .tix-header-gradient { background: linear-gradient(90deg, #3b82f6 0%, #7c3aed 100%); }
 }
+
+.tix-action {
+  @apply inline-flex items-center justify-center gap-2 rounded-full bg-[#602ac3] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#4a1e9e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-600 disabled:opacity-60;
+}
+
+.tix-stage {
+  background: radial-gradient(ellipse at 95% 10%, #7937b4, transparent 64%),
+    linear-gradient(125deg, #1a1039, #412078);
+  color: white;
+}

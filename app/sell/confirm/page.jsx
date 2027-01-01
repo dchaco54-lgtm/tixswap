@@ -1,5 +1,6 @@
 "use client";
 
+import SellSteps from "@/app/sell/SellSteps";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -25,7 +26,7 @@ function formatEventDate(starts_at) {
   if (!starts_at) return "";
   const d = new Date(starts_at);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("es-CL", { day: "2-digit", month: "short", year: "numeric" });
+  return d.toLocaleDateString("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "short", year: "numeric" });
 }
 
 export default function SellConfirmPage() {
@@ -425,7 +426,7 @@ export default function SellConfirmPage() {
     return (
       <div className="min-h-[100dvh] overflow-x-hidden bg-slate-50">
         <div className="mx-auto max-w-3xl px-4 py-12">
-          <div className="rounded-3xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
+          <div className="rounded-3xl bg-white p-4 sm:p-8 shadow-sm ring-1 ring-slate-200">
             <h1 className="text-2xl font-bold text-slate-900">Solicitud enviada</h1>
             <p className="mt-2 text-slate-600">
               Listo ✅ Enviamos tu solicitud{requestId ? ` (#${requestId})` : ""}. Esto puede demorar 24 a 48 horas.
@@ -434,7 +435,7 @@ export default function SellConfirmPage() {
             <div className="mt-6">
               <button
                 type="button"
-                className="tix-btn-primary"
+                className="tix-action"
                 onClick={() => router.push("/dashboard?tab=soporte")}
               >
                 Ir a mi cuenta
@@ -449,31 +450,12 @@ export default function SellConfirmPage() {
   return (
     <div className="min-h-[100dvh] overflow-x-hidden bg-slate-50">
       <div className="mx-auto max-w-5xl px-4 py-10">
-        <div className="rounded-3xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
+        <div className="rounded-3xl bg-white p-4 sm:p-8 shadow-sm ring-1 ring-slate-200">
           {/* Stepper */}
-          <div className="rounded-2xl bg-gradient-to-r from-blue-500 to-purple-500 px-6 py-6 text-white">
-            <div className="flex items-center gap-4 overflow-x-auto pb-2">
-              <div className="flex items-center gap-3 opacity-80">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/20 font-semibold">1</div>
-                <div className="font-semibold">Detalles</div>
-              </div>
-              <div className="h-[2px] flex-1 bg-white/30" />
-              <div className="flex items-center gap-3 opacity-80">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/20 font-semibold">2</div>
-                <div className="font-semibold">Archivo</div>
-              </div>
-              <div className="h-[2px] flex-1 bg-white/30" />
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white font-semibold text-slate-900">
-                  3
-                </div>
-                <div className="font-semibold">Confirmar</div>
-              </div>
-            </div>
-          </div>
+          <SellSteps step={3} />
 
           <div className="mt-8">
-            <h1 className="text-3xl font-bold text-slate-900">Confirmar publicación</h1>
+            <h1 className="font-display text-3xl font-bold text-[#1a1333]">Confirmar publicación</h1>
             <p className="mt-2 text-slate-600">
               {isRequest
                 ? "Confirma los datos y envía tu solicitud a soporte."
@@ -734,7 +716,7 @@ export default function SellConfirmPage() {
 
               <button
                 type="button"
-                className="tix-btn-primary"
+                className="tix-action"
                 onClick={handlePublish}
                 disabled={isRequest ? !canRequest : !canPublish}
                 title={isRequest ? (!canRequest ? "Completa nombre del evento, precio y PDF" : "") : (!canPublish ? "Revisa evento + precio" : "")}

@@ -25,6 +25,18 @@ async function getSellerValidadoMap(admin, tickets) {
   return new Map(data.map((profile) => [profile.id, profile.validado === true]));
 }
 
+async function getNominations(admin, tickets) {
+  if (!tickets?.length) return new Map();
+  const { data, error } = await admin
+    .from("tickets")
+    .select("id,ticket_upload:ticket_uploads!tickets_ticket_upload_id_fkey(is_nominated,is_nominada)")
+    .in("id", tickets.map((ticket) => ticket.id));
+  if (error) throw new Error("No se pudo consultar la nominación de las entradas.");
+  return new Map(data.map(({ id, ticket_upload: upload }) => [
+    id, upload?.is_nominated ?? upload?.is_nominada ?? false,
+  ]));
+}
+
 function normalizePublicTicket(t) {
   return {
     id: t.id,
@@ -42,8 +54,8 @@ function normalizePublicTicket(t) {
     title: t.title || null,
     sale_type: t.sale_type || null,
     file_url: null,
-    is_named: false,
-    is_nominated: false,
+    is_named: t.is_nominated,
+    is_nominated: t.is_nominated,
   };
 }
 
@@ -74,12 +86,16 @@ export async function GET(req, { params }) {
       .order("created_at", { ascending: false });
 
     if (!publicErr) {
-      const sellerValidadoMap = await getSellerValidadoMap(admin, publicTickets || []);
+      const [sellerValidadoMap, nominations] = await Promise.all([
+        getSellerValidadoMap(admin, publicTickets),
+        getNominations(admin, publicTickets),
+      ]);
 
       return NextResponse.json({
         tickets: (publicTickets || []).map((t) =>
           normalizePublicTicket({
             ...t,
+            is_nominated: nominations.get(t.id) ?? false,
             seller_validado: sellerValidadoMap.get(t.seller_id) ?? false,
           })
         ),
@@ -106,9 +122,14 @@ export async function GET(req, { params }) {
       return NextResponse.json({ error: errTickets.message }, { status: 500 });
     }
 
-    const sellerValidadoMap = await getSellerValidadoMap(admin, tickets || []);
+    const [sellerValidadoMap, nominations] = await Promise.all([
+      getSellerValidadoMap(admin, tickets),
+      getNominations(admin, tickets),
+    ]);
     const normalized = (tickets || []).map((t) => ({
       ...normalizeTicket(t),
+      is_nominated: nominations.get(t.id) ?? false,
+      is_named: nominations.get(t.id) ?? false,
       seller_id: t.seller_id || null,
       seller_name: t.seller_name || null,
       seller_validado: sellerValidadoMap.get(t.seller_id) ?? false,

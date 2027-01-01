@@ -1,3 +1,4 @@
+import EventBanner from "@/app/components/EventBanner";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
@@ -33,6 +34,7 @@ function formatDateTimeCL(iso: string | null) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return new Intl.DateTimeFormat("es-CL", {
+    timeZone: "America/Santiago",
     weekday: "long",
     day: "2-digit",
     month: "long",
@@ -227,30 +229,13 @@ export default async function TicketPublicPage({
   return (
     <div className="max-w-5xl mx-auto px-4 py-10">
       <div className="flex items-center justify-between">
-        <Link href={event?.id ? `/events/${event.id}` : "/events"} className="text-blue-600 hover:underline">
+        <Link href={event?.id ? `/events/${event.id}` : "/events"} className="text-[#5925ad] font-semibold hover:underline">
           Ver evento
         </Link>
       </div>
 
-      <div className="mt-6 p-6 rounded-2xl border bg-white">
-        {event?.image_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={event.image_url}
-            alt={eventTitle}
-            className="w-full h-56 object-cover rounded-xl mb-6"
-          />
-        ) : null}
-
-        <h1 className="text-3xl font-bold text-slate-900">
-          {eventTitle}
-        </h1>
-        {eventDate ? (
-          <div className="text-slate-600 mt-2">{eventDate}</div>
-        ) : null}
-        {eventPlace ? (
-          <div className="text-slate-600 mt-1">{eventPlace}</div>
-        ) : null}
+      <div className="mt-5">
+        <EventBanner title={eventTitle} subtitle={[eventDate, eventPlace].filter(Boolean).join(" · ")} imageUrl={event?.image_url} />
       </div>
 
       <div className="mt-6 p-6 rounded-2xl border bg-white">
@@ -265,7 +250,7 @@ export default async function TicketPublicPage({
             </div>
 
             {ticket.description ? (
-              <div className="text-sm text-slate-600 mt-4 whitespace-pre-wrap">
+              <div className="mt-4 rounded-xl bg-violet-50 p-4 text-sm text-violet-950 whitespace-pre-wrap break-words">
                 {ticket.description}
               </div>
             ) : null}
@@ -273,7 +258,7 @@ export default async function TicketPublicPage({
 
           <div className="text-right">
             <div className="text-sm text-slate-500">Precio</div>
-            <div className="text-3xl font-bold text-slate-900">
+            <div className="text-3xl font-bold text-[#4a1e9e]">
               {formatCLP(ticket.price ?? 0)}
             </div>
             <div className="mt-4">

@@ -1,5 +1,6 @@
 "use client";
 
+import SellSteps from "@/app/sell/SellSteps";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
@@ -265,34 +266,11 @@ export default function SellFilePage() {
   return (
     <div className="min-h-[100dvh] overflow-x-hidden bg-slate-50">
       <div className="mx-auto max-w-5xl px-4 py-10">
-        <div className="rounded-3xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
-          <div className="rounded-2xl bg-gradient-to-r from-blue-500 to-purple-500 px-6 py-6 text-white">
-            <div className="flex items-center gap-4 overflow-x-auto pb-2">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/20 font-semibold">
-                  1
-                </div>
-                <div className="font-semibold">Detalles</div>
-              </div>
-              <div className="h-[2px] flex-1 bg-white/30" />
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white font-semibold text-slate-900">
-                  2
-                </div>
-                <div className="font-semibold">Archivo</div>
-              </div>
-              <div className="h-[2px] flex-1 bg-white/30" />
-              <div className="flex items-center gap-3 opacity-70">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/20 font-semibold">
-                  3
-                </div>
-                <div className="font-semibold">Confirmar</div>
-              </div>
-            </div>
-          </div>
+        <div className="rounded-3xl bg-white p-4 sm:p-8 shadow-sm ring-1 ring-slate-200">
+          <SellSteps step={2} />
 
           <div className="mt-8">
-            <h1 className="text-3xl font-bold text-slate-900">Archivo</h1>
+            <h1 className="font-display text-3xl font-bold text-[#1a1333]">Archivo</h1>
             <p className="mt-2 text-slate-600">
               Sube el PDF del ticket. Validaremos formato y evitaremos duplicados.
             </p>
@@ -375,7 +353,7 @@ export default function SellFilePage() {
               <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  className={uploaded ? "tix-btn-secondary" : "tix-btn-primary"}
+                  className={uploaded ? "tix-btn-secondary" : "tix-action"}
                   onClick={handleValidateAndUpload}
                   disabled={!canValidate}
                 >
@@ -384,7 +362,7 @@ export default function SellFilePage() {
 
                 <button
                   type="button"
-                  className={canContinue ? "tix-btn-primary" : "tix-btn-secondary"}
+                  className={canContinue ? "tix-action" : "tix-btn-secondary"}
                   onClick={handleContinue}
                   disabled={!canContinue}
                   title={!canContinue ? "Para continuar, primero debes validar y subir el PDF." : ""}
