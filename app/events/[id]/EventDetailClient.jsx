@@ -1,5 +1,7 @@
 "use client";
 
+import EventChatRoom from "./EventChatRoom";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -271,6 +273,8 @@ export default function EventDetailClient({
           ))}
         </div>
       ) : null}
+
+      <EventChatRoom eventId={eventId} />
 
       {showChanges && latestChange ? (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
